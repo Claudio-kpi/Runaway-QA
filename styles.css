@@ -274,3 +274,10 @@ button.chip { cursor: pointer; }
 .incprev { margin-top: 12px; padding: 12px; background: var(--panel); border-radius: 12px; display: grid; gap: 6px; } .incprev .row2 { font-size: 1.05rem; } .incprev .g { color: var(--ok); }
 .folds, details.fold, .table-wrap { min-width: 0; max-width: 100%; }
 @media (max-width: 899px) { .app { grid-template-columns: minmax(0, 1fr); } main { min-width: 0; } }
+
+/* v16 */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.tile { background: var(--panel); border-radius: 12px; padding: 10px; min-width: 0; }
+.tile .tk { color: var(--ink-2); font-size: .82rem; } .tile .tv { font-weight: 750; font-size: 1.1rem; margin-top: 2px; }
+.tile .tv small, .gbig small, td small.sub { font-weight: 400; font-size: .72em; opacity: .75; }
+.tile.tot { background: var(--lamp); color: var(--lamp-ink); } .tile.tot .tk { color: inherit; opacity: .8; }

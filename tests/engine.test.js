@@ -295,9 +295,14 @@ t('route lists stays with money left at the end of each one', () => {
 });
 t('quick add understands amount, currency, item and day', () => {
   const c = ['AUD', 'CNY'];
-  assert.deepStrictEqual(E.parseQuick('45 cny metro', c, '2027-06-06'), { amount: 45, cur: 'CNY', cat: 'local', date: '2027-06-06', note: 'Metro' });
+  assert.deepStrictEqual(E.parseQuick('45 cny metro', c, '2027-06-06'), { amount: 45, cur: 'CNY', cat: 'local', date: '2027-06-06', note: 'Metro', day: false });
   const y = E.parseQuick('12,5 noodles yesterday', c, '2027-06-06'); assert.strictEqual(y.amount, 12.5); assert.strictEqual(y.cat, 'food'); assert.strictEqual(y.date, '2027-06-05');
   assert.strictEqual(E.parseQuick('metro', c, '2027-06-06'), null);
+});
+t('quick add "day 180" means a whole-day total', () => {
+  const q = E.parseQuick('day 180 cny yesterday', ['CNY'], '2027-06-06');
+  assert.strictEqual(q.day, true); assert.strictEqual(q.amount, 180); assert.strictEqual(q.cur, 'CNY'); assert.strictEqual(q.date, '2027-06-05');
+  assert.strictEqual(E.parseQuick('45 metro', ['CNY'], '2027-06-06').day, false);
 });
 t('old reserve becomes a named reserve when settings are upgraded', () => {
   const S = E.emptyState(); S.settings.dataV = 2; S.settings.reserve = 300; S.settings.reserves = [];

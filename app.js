@@ -27,6 +27,19 @@
     return fmtCache[k].format(n);
   }
   const mc = (n) => money(n, S.settings.mainCurrency);
+  // Local currency (where you are now) first, main currency small in brackets.
+  const LSYM = { CNY: '¥', JPY: '¥', KRW: '₩', USD: 'US$', AUD: 'A$', EUR: '€', GBP: '£', THB: '฿', INR: '₹', VND: '₫', TWD: 'NT$', NZD: 'NZ$', SGD: 'S$', MXN: 'MX$', PEN: 'S/', BRL: 'R$', IDR: 'Rp', MYR: 'RM', PHP: '₱', TRY: '₺' };
+  const localCur = () => {
+    const tr = trip(), sy = tr ? E.stayFor(S, today(), tr.id) : null, c = sy && E.COUNTRY_CUR[sy.country];
+    return c && currencies().includes(c) ? c : S.settings.mainCurrency;
+  };
+  const mcs = (n) => (Math.abs(n) >= 10 || Math.abs(n) < 0.005 ? money(n, S.settings.mainCurrency, 0) : mc(n));
+  function lfmt(n) {
+    const lc = localCur(); if (lc === S.settings.mainCurrency) return mc(n);
+    const v = E.fromMain(S, n, lc), d = Math.abs(v) >= 10 || Math.abs(v) < 0.05 ? 0 : 1;
+    return (v < 0 ? '−' : '') + (LSYM[lc] || lc + ' ') + Math.abs(v).toLocaleString('en-AU', { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
+  const dual = (n) => (localCur() === S.settings.mainCurrency ? mc(n) : `${lfmt(n)} <small class="sub">(${mcs(n)})</small>`);
   const currencies = () => Object.keys(S.settings.rates).sort();
   // The account used first: your chosen default, otherwise the one you used last.
   const defAcc = () => {
@@ -153,6 +166,23 @@
   // A closed row that opens on tap. Open/closed state is remembered while the app is open.
   const fold = (key, title, val, body) => `<details class="fold" data-fold="${key}" ${UI.fold[key] ? 'open' : ''}><summary><b>${title}</b><span class="v">${val}</span></summary>${body}</details>`;
 
+  function checkDueHtml() {
+    const tr = trip(); if (!tr || !S.accounts.length) return '';
+    const lr = S.settings.lastFullReconcile, ref = lr || tr.start, n = E.dn(today()) - E.dn(ref);
+    if (n < 3) return '';
+    return `<section class="goals"><div class="goal"><div class="row2"><b>Check your money</b><small class="muted">${lr ? 'last: ' + fshort(lr) : 'not checked yet'}</small></div>
+      <small class="muted">${plural(n, 'day', 'days')} since ${lr ? 'the last check' : 'the trip started'}. Type what each account really has, so small forgotten purchases are not lost.</small>
+      <div class="actions" style="margin-top:8px"><button class="btn sm" data-act="tab" data-tab="acc">Check now</button></div></div></section>`;
+  }
+  function yesterdayHtml(f) {
+    const tr = f.trip; if (!tr) return '';
+    const y = E.addDays(f.today, -1), r = E.buildDays(S, f.today).find((x) => x.date === y && x.tripId === tr.id && x.prov);
+    if (!r) return '';
+    const tot = Object.values(r.prov).reduce((t, v) => t + v, 0); if (!(tot > 0)) return '';
+    return `<section class="goals"><div class="goal"><div class="row2"><b>Yesterday</b><small class="muted">nothing logged</small></div>
+      <small class="muted">Your usual day is ${dual(tot)} without the bed.</small>
+      <div class="actions" style="margin-top:8px"><button class="btn sm" data-act="accept-yday">Accept ${lfmt(tot)}</button><button class="btn alt sm" data-act="day-total">Type the total</button></div></div></section>`;
+  }
   // Travel-until date, what you can spend a day to reach it, today's meter and the weekly pace.
   function goalHtml(f, bed, perDay) {
     const tr = f.trip; if (!tr || !f.dailyTotal) return '';
@@ -163,12 +193,16 @@
     if (!t) card = `<div class="goal"><button class="goalrow" data-act="edit-target" type="button"><b>Travel until</b><span class="muted">set a date ›</span></button>${form}</div>`;
     else {
       const every = Math.max(0, t.afford - bed), spent = f.todaySpent, over = spent > every, left = every - spent, pct = every > 0 ? Math.min(100, (spent / every) * 100) : 100;
+      const dd = f.daily, k = perDay > 0 ? t.afford / perDay : 0;
+      const parts = [['Food', dd.food], ['Local transport', dd.local], ['Attractions', dd.activities], ['Other', dd.other + dd.discretionary], ['Bed', bed]];
+      const tile = (l, v) => `<div class="tile"><div class="tk">${l}</div><div class="tv">${dual(v * k)}</div></div>`;
       card = `<div class="goal"><div class="row2"><b>Travel until</b><button class="tag" data-act="edit-target" type="button">${fshort(t.date, true)} · ${plural(t.days, 'day', 'days')} ✎</button></div>
-        <div class="row2" style="margin-top:8px"><div><div class="gbig">${mc(t.afford)} <small>a day</small></div><small class="muted">you can spend to reach that date</small></div>
-          <div style="text-align:right"><div class="gpace ${perDay > t.afford + 0.5 ? 'amb' : 'ok'}">${mc(perDay)}</div><small class="muted">your normal day</small></div></div>
         ${form}
-        ${every > 0 ? `<div class="today"><div class="row2"><b>Today</b><span><b>${mc(spent)}</b> <small class="muted">of ${mc(every)}</small></span></div><div class="meter"><i class="${over ? 'bad' : pct > 85 ? 'amb' : ''}" style="width:${pct}%"></i></div>
-          <small class="muted">${over ? mc(-left) + ' over for today' : mc(left) + ' left for today'} · without the bed${bed > 0 ? ' (about ' + mc(bed) + ')' : ''}</small></div>` : ''}</div>`;
+        <div style="margin-top:8px"><div class="gbig">${dual(t.afford)}</div><small class="muted">a day to reach that date</small></div>
+        <div class="tiles">${parts.map((x) => tile(x[0], x[1])).join('')}<div class="tile tot"><div class="tk">Total</div><div class="tv">${dual(t.afford)}</div></div></div>
+        <small class="muted" style="display:block;margin-top:8px">Your normal day: <b class="${perDay > t.afford + 0.5 ? 'wup' : 'wdown'}">${dual(perDay)}</b>. Split like your own spending.</small>
+        ${every > 0 ? `<div class="today"><div class="row2"><b>Today</b><span><b>${dual(spent)}</b> <small class="muted">of ${lfmt(every)}</small></span></div><div class="meter"><i class="${over ? 'bad' : pct > 85 ? 'amb' : ''}" style="width:${pct}%"></i></div>
+          <small class="muted">${over ? lfmt(-left) + ' over for today' : lfmt(left) + ' left for today'} · without the bed${bed > 0 ? ' (about ' + lfmt(bed) + ')' : ''}</small></div>` : ''}</div>`;
     }
     const week = show ? `<div class="goal"><div class="row2"><b>This week</b><b class="${pc.pct > 0 ? 'wup' : 'wdown'}">spending ${pc.pct > 0 ? '+' : '−'}${Math.round(Math.abs(pc.pct))}%</b></div><small class="muted">${mc(pc.week)} in the last 7 days, against ${mc(pc.usual)} in your usual week</small></div>` : '';
     return `<section class="goals">${card}${week}</section>`;
@@ -182,13 +216,14 @@
     // Accommodation shown is the real average per night from all bookings; the forecast itself counts each booking once, on its due date.
     const bed = f.accAvg.nights ? f.accAvg.perNight : r.rates.accommodation;
     const perDay = d.food + bed + d.local + d.activities + d.other + d.discretionary;
-    const row = (label, v, small) => `<tr><td>${label}${small ? `<small>${small}</small>` : ''}</td><td>${mc(v)}</td></tr>`;
+    const row = (label, v, small) => `<tr><td>${label}${small ? `<small>${small}</small>` : ''}</td><td>${dual(v)}</td></tr>`;
     const tr = f.trip, sy = tr ? E.stayFor(S, f.today, tr.id) : null;
     const place = sy ? [sy.city, sy.country].filter(Boolean).join(', ') : tr ? tr.name : '';
     const dayN = tr && f.today >= tr.start ? 'day ' + (E.dn(f.today) - E.dn(tr.start) + 1) + ' of trip' : tr ? 'starts ' + fdate(tr.start) : '';
     return `<section class="hero ${noData ? 'is-empty' : ''}">
       ${noData ? `<p class="hero-k">You can keep travelling for</p><div class="hero-n"><b>No data</b></div><p class="hero-s">Add an expense or a destination price to see your runway.</p>` : `<div class="rowtop"><div class="hero-n"><b>${days}</b><span>${f.unlimitedNormal ? 'years' : f.daysNormal >= 1.5 || f.daysNormal < 1 ? 'days' : 'day'}</span></div><div class="side"><b>${esc(place)}</b>${dayN}</div></div>${runwayHtml(f)}`}
     </section>
+    ${checkDueHtml()}${yesterdayHtml(f)}
     ${goalHtml(f, bed, perDay)}
     <section class="folds">
       ${fold('money', 'Where your money stands', mc(f.spendable) + ' spendable', `<table class="ledger">
@@ -197,9 +232,9 @@
         <tr class="minus"><td>Bookings still to pay</td><td>${f.commitments ? '−' + mc(f.commitments) : mc(0)}</td></tr>
         <tr class="minus"><td>Protected reserve</td><td>${f.reserve ? '−' + mc(f.reserve) : mc(0)}</td></tr>
         <tr class="sum"><td>Spendable</td><td>${mc(f.spendable)}</td></tr></table>${f.incomeAhead > 0 ? `<p class="muted" style="margin:8px 0 0"><small>Income still to arrive (${mc(f.incomeAhead)}) is added to the days left on the day it is due.</small></p>` : ''}${f.reserve > 0 && !noData ? `<p class="muted" style="margin:8px 0 0"><small>${f.unlimitedReserve ? 'With the reserve you could go beyond two years.' : `The ${mc(f.reserve)} reserve would add ${Math.max(0, Math.floor(f.daysReserve) - Math.floor(f.daysNormal))} days, until ${fdateY(f.runOutReserve)}. Emergency only.`}</small></p>` : ''}`)}
-      ${fold('day', 'What a normal day costs' + (r.country ? ' in ' + esc(r.country) : ''), mc(perDay) + ' a day', `<table class="ledger">
+      ${fold('day', 'What a normal day costs' + (r.country ? ' in ' + esc(r.country) : ''), lfmt(perDay) + ' a day', `<table class="ledger">
         ${row('Food', d.food)}${row('Accommodation', bed, f.accAvg.nights ? 'average of ' + plural(f.accAvg.nights, 'booked night', 'booked nights') : 'estimate')}${row('Local transport', d.local)}${row('Activities and tours', d.activities)}${row('Other', d.other)}${row('Souvenirs and extras', d.discretionary, mc(f.disc) + ' a week')}
-        <tr class="sum"><td>Per day</td><td>${mc(perDay)}</td></tr></table>
+        <tr class="sum"><td>Per day</td><td>${dual(perDay)}</td></tr></table>
         <details class="how"><summary>How is this worked out?</summary><p class="muted"><small>${srcText(r)} The days-left number counts each booking once, on its due date, so booked nights are not counted again as a daily cost. <button class="link" data-act="tab" data-tab="sim">Try changes</button></small></p></details>`)}
       ${alerts.length ? fold('notes', 'To review', `<i class="cnt">${alerts.length}</i>`, `<div class="alerts">${alerts.map((a) => `<div class="alert ${a.tone}"><span>${a.text}</span><button class="btn alt sm" data-act="tab" data-tab="${a.tab}">${a.label}</button></div>`).join('')}</div>`) : ''}
     </section>`;
@@ -288,7 +323,38 @@
         <small class="muted">Type what each account really shows. Any gap is saved as a correction. Your earlier entries stay.</small>
         ${S.accounts.map((a) => `<label>${esc(a.name)} <small>app says ${money(E.accountBalance(S, a.id), a.currency)}</small><input name="r_${a.id}" inputmode="decimal" placeholder="${E.accountBalance(S, a.id).toFixed(2)}"><small data-diff="${a.id}"></small></label>`).join('')}
         <div class="actions"><button class="btn" type="submit">Save balances</button></div></form></section>` : ''}
+    ${reconHtml()}
     ${recentMoves()}`;
+  }
+  function reconHtml() {
+    const rc = UI.recon; if (!rc) return '';
+    const lines = rc.gaps.map((g) => { const a = S.accounts.find((x) => x.id === g.accId); const n = reconDays(g); return `<div class="row2" style="padding:6px 0"><span>${esc(a.name)}</span><span><b>${money(g.miss, a.currency)}</b> <small class="muted">missing${g.since ? ' since ' + fshort(g.since) : ''} · ${money(g.miss / n, a.currency)} a day</small></span></div>`; }).join('');
+    return `<section><div class="head"><h2>Money is missing</h2></div><div class="goal">${lines}
+      <small class="muted">You have less than the app expected. Count it as small spending you forgot to log, or only fix the balance.</small>
+      <div class="actions" style="margin-top:10px"><button class="btn sm" data-act="recon-spend">Count as spending</button><button class="btn alt sm" data-act="recon-fix">Only fix balance</button><button class="link" data-act="recon-cancel">Cancel</button></div>
+      <small class="muted" style="display:block;margin-top:6px">Counting it spreads the amount over those days, split like your usual days, and it counts in your normal day.</small></div></section>`;
+  }
+  const reconDays = (g) => Math.min(7, Math.max(1, E.dn(today()) - E.dn(g.since || E.addDays(today(), -1))));
+  // The usual split of an everyday day (without the bed), from the forecast.
+  function usualMix() {
+    const d = E.forecast(S, today()).daily, parts = { food: d.food, local: d.local, activities: d.activities, other: d.other }, sum = Object.values(parts).reduce((t, v) => t + v, 0);
+    if (!(sum > 0)) return { food: 0.55, local: 0.15, activities: 0.1, other: 0.2 };
+    Object.keys(parts).forEach((k) => (parts[k] /= sum)); return parts;
+  }
+  // Writes `total` (account currency) as small expenses over the given dates, split like a usual day.
+  async function spreadSpending(accountId, total, dates, note) {
+    const mix = usualMix(), cats = Object.keys(mix), n = dates.length; let left = Math.round(total * 100) / 100;
+    for (let i = 0; i < n; i++) for (let j = 0; j < cats.length; j++) {
+      const last = i === n - 1 && j === cats.length - 1;
+      const amt = last ? left : Math.round((total / n) * mix[cats[j]] * 100) / 100; left = Math.round((left - amt) * 100) / 100;
+      if (amt > 0) await addExpenseRecord({ date: dates[i], category: cats[j], amount: amt, accountId, note, unlogged: true, fromEstimate: note === 'Day total' || undefined });
+    }
+  }
+  async function reconFinish() {
+    const rc = UI.recon; if (!rc) return;
+    for (const g of rc.gaps) { const a = S.accounts.find((x) => x.id === g.accId); if (a) await save('accounts', Object.assign({}, a, { lastReconciled: today() })); }
+    if (rc.full) { S.settings.lastFullReconcile = today(); await saveSettings(); }
+    UI.recon = null; render();
   }
   function recentMoves() {
     const items = [].concat(
@@ -403,6 +469,7 @@
     w.hidden = !UI.sheet; document.body.classList.toggle('sheet-open', !!UI.sheet);
     if (!UI.sheet) { w.innerHTML = ''; UI.mode = 'paid'; return; }
     w.innerHTML = sheetHtml(); syncForms(); fitSheet();
+    const qk = $('#quick'); if (qk && UI.quickText) { qk.focus(); qk.setSelectionRange(4, 4); UI.quickText = ''; quickPreview(); return; }
     const inp = $('#expForm [name=amount]') || $('#bookForm [name=price]'); if (inp) inp.focus();
   }
   if (window.visualViewport) { visualViewport.addEventListener('resize', fitSheet); visualViewport.addEventListener('scroll', fitSheet); }
@@ -461,8 +528,8 @@
       const amt = e.paidCur ? e.paidAmount : e.amount, cur = e.paidCur || e.currency, k = (e.note || e.category) + '|' + amt + cur;
       if (seen.has(k)) return; seen.add(k); reps.push({ e, amt, cur });
     });
-    return `<div class="qa"><label class="k" for="quick">Quick add: type it like a message</label><input id="quick" placeholder="45 cny metro bank" autocomplete="off" autocapitalize="off" enterkeyhint="done">
-      <div class="qprev" id="quickPrev"></div><small class="muted">Add an account name to pay from it. Without one, the last account you used is taken.</small><button type="button" class="btn alt sm" data-act="quick-add">Add</button></div>
+    return `<div class="qa"><label class="k" for="quick">Quick add: type it like a message</label><input id="quick" value="${esc(UI.quickText || '')}" placeholder="45 cny metro bank" autocomplete="off" autocapitalize="off" enterkeyhint="done">
+      <div class="qprev" id="quickPrev"></div><small class="muted">Add an account name to pay from it. Write <b>day 180</b> for a whole-day total.</small><button type="button" class="btn alt sm" data-act="quick-add">Add</button></div>
       ${reps.length ? `<div class="reps"><small class="muted">Repeat</small><div>${reps.map((r) => `<button type="button" class="chip" data-act="quick-repeat" data-id="${r.e.id}">↻ ${esc(r.e.note || E.CAT_LABEL[r.e.category].split(' (')[0])} · ${money(r.amt, r.cur)}</button>`).join('')}</div></div>` : ''}`;
   }
   // "45 cny metro bank" -> the account named "Bank" is used and its name is not kept in the note.
@@ -483,7 +550,7 @@
     if (!inp.value.trim()) { box.textContent = ''; return; }
     if (!q) { box.innerHTML = '<small class="muted">Start with the amount, for example 45 cny metro.</small>'; return; }
     const acc = q.acc || S.accounts.find((a) => a.id === defAcc()) || S.accounts[0];
-    box.innerHTML = [money(q.amount, q.cur || defCur(acc.id)), q.cat ? E.CAT_LABEL[q.cat].split(' (')[0] : 'Other', acc.name, q.date === today() ? 'Today' : 'Yesterday', q.note].filter(Boolean).map((t) => `<span class="chip">${esc(t)}</span>`).join('');
+    box.innerHTML = [q.day ? 'Whole day' : '', money(q.amount, q.cur || defCur(acc.id)), q.day ? 'Split like a usual day' : q.cat ? E.CAT_LABEL[q.cat].split(' (')[0] : 'Other', acc.name, q.date === today() ? 'Today' : 'Yesterday', q.note].filter(Boolean).map((t) => `<span class="chip">${esc(t)}</span>`).join('');
   }
 
   // The "Pay later" form inside the add sheet (a booking: reserved now, paid later or partly paid).
@@ -696,14 +763,16 @@
       toast('Moved. Neither balance counts it as spending.'); render();
     },
     async reconcile(fd) {
-      let n = 0, filled = 0;
+      let n = 0, filled = 0; const gaps = [];
       for (const a of S.accounts) {
         const v = num(fd.get('r_' + a.id)); if (isNaN(v)) continue; filled++;
         const diff = v - E.accountBalance(S, a.id);
+        if (diff <= -1) { gaps.push({ accId: a.id, miss: -diff, since: a.lastReconciled || S.settings.lastFullReconcile || (trip() || {}).start || null, adj: diff }); continue; }
         if (Math.abs(diff) >= 0.005) { await save('adjustments', { id: uid(), date: today(), accountId: a.id, amount: diff }); n++; }
         await save('accounts', Object.assign({}, a, { lastReconciled: today() }));
       }
       if (!filled) return toast('Type at least one real balance.');
+      if (gaps.length) { UI.recon = { gaps, full: filled === S.accounts.length }; return render(); }
       if (filled === S.accounts.length) { S.settings.lastFullReconcile = today(); await saveSettings(); }
       toast(n ? `Saved. ${plural(n, 'correction', 'corrections')} recorded.` : 'Saved. Everything matched.'); render();
     },
@@ -879,11 +948,29 @@
       S.settings.activeTripId = S.trips.length ? S.trips[S.trips.length - 1].id : null; await saveSettings(); UI.sim = null; UI.editTrip = false;
       toast('Trip deleted.'); return render();
     }
+    if (a === 'recon-cancel') { UI.recon = null; return render(); }
+    if (a === 'recon-fix') { for (const g of UI.recon.gaps) await save('adjustments', { id: uid(), date: today(), accountId: g.accId, amount: g.adj }); toast('Balance fixed.'); return reconFinish(); }
+    if (a === 'recon-spend') {
+      for (const g of UI.recon.gaps) { const n = reconDays(g), dates = Array.from({ length: n }, (_, i) => E.addDays(today(), -(n - 1 - i))); await spreadSpending(g.accId, g.miss, dates, 'Not logged'); }
+      toast('Counted as small spending over those days.'); return reconFinish();
+    }
+    if (a === 'accept-yday') {
+      const tr = trip(), y = E.addDays(today(), -1), r = tr && E.buildDays(S, today()).find((x) => x.date === y && x.tripId === tr.id && x.prov); if (!r) return;
+      const acc = S.accounts.find((x) => x.id === defAcc()), absorbed = S.settings.lastFullReconcile && y <= S.settings.lastFullReconcile;
+      for (const c of E.PROV_CATS) { const v = r.prov[c]; if (v > 0) await save('expenses', { id: uid(), date: y, category: c, amount: E.fromMain(S, v, acc.currency), currency: acc.currency, accountId: acc.id, main: v, tripId: tr.id, fromEstimate: true, noBalance: !!absorbed, note: 'Estimate' }); }
+      await save('reviews', { id: tr.id + '|' + y, tripId: tr.id, date: y }); toast('Yesterday accepted. Replace it any time with real expenses.'); return render();
+    }
+    if (a === 'day-total') { UI.editing = null; UI.mode = 'paid'; UI.quickText = 'day  yesterday'; UI.sheet = true; return renderSheet(); }
     if (a === 'edit-target') { UI.editTarget = !UI.editTarget; return render(); }
     if (a === 'clear-target') { const tr = trip(); if (tr) { const t = Object.assign({}, tr); delete t.target; await save('trips', t); } UI.editTarget = false; return render(); }
     if (a === 'quick-add') {
       const q = quickParse(($('#quick') || {}).value); if (!q) return toast('Start with the amount, for example 45 cny metro.');
       const acc = q.acc || S.accounts.find((x) => x.id === defAcc()) || S.accounts[0];
+      if (q.day) {
+        const cur = q.cur || defCur(acc.id), amt = cur === acc.currency ? q.amount : E.fromMain(S, E.toMain(S, q.amount, cur), acc.currency);
+        await spreadSpending(acc.id, amt, [q.date], 'Day total'); UI.expAcc = acc.id; UI.sheet = false; renderSheet();
+        toast(`Day total saved for ${q.date === today() ? 'today' : 'yesterday'}. Real expenses you add for that day replace the guess.`); return render();
+      }
       UI.expCat = q.cat || 'other'; UI.editing = null;
       const vals = { amount: String(q.amount), cur: q.cur || defCur(acc.id), acc: acc.id, date: q.date, note: q.note, nights: '1' };
       await handlers.expense({ get: (k) => (k in vals ? vals[k] : null) });
@@ -1001,7 +1088,7 @@
   });
 
   // ---------- start ----------
-  const APP_VERSION = 'QA v0.15';
+  const APP_VERSION = 'QA v0.16';
   async function init() {
     const vEl = document.getElementById('ver'); if (vEl) vEl.textContent = APP_VERSION;
     let warned = 0;

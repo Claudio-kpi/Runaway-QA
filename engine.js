@@ -450,6 +450,7 @@
   function parseQuick(text, curs, today) {
     const words = String(text || '').trim().split(/\s+/).filter(Boolean); if (!words.length) return null;
     let amount = null, cur = null, cat = null, date = today; const note = [];
+    const day = ['day', 'total'].includes(words[0].toLowerCase()); if (day) words.shift();
     for (const w of words) {
       const lw = w.toLowerCase().replace(/[.,!?]+$/, '');
       const num = lw.match(/^(\d+(?:[.,]\d+)?)([a-z]{3})?$/);
@@ -461,7 +462,7 @@
       note.push(w);
     }
     if (!(amount > 0)) return null;
-    const n = note.join(' '); return { amount, cur, cat, date, note: n ? n[0].toUpperCase() + n.slice(1) : '' };
+    const n = note.join(' '); return { amount, cur, cat, date, note: n ? n[0].toUpperCase() + n.slice(1) : '', day };
   }
 
   // ---- Statistics (by country, city or trip) ----
